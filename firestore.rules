@@ -1,0 +1,285 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function ownsSubject(subjectId) {
+      return exists(/databases/$(database)/documents/subjects/$(subjectId))
+        && get(/databases/$(database)/documents/subjects/$(subjectId)).data.ownerId == request.auth.uid;
+    }
+
+    function ownsTask(taskId) {
+      return exists(/databases/$(database)/documents/tasks/$(taskId))
+        && get(/databases/$(database)/documents/tasks/$(taskId)).data.ownerId == request.auth.uid;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data) {
+      return data.keys().hasAll([
+          'ownerId', 'theme', 'defaultFocusMinutes', 'defaultBreakMinutes',
+          'dailyGoalMinutes', 'defaultView', 'showCompletedInCalendar',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'theme', 'defaultFocusMinutes', 'defaultBreakMinutes',
+          'dailyGoalMinutes', 'defaultView', 'showCompletedInCalendar',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.theme in ['light', 'dark']
+        && data.defaultFocusMinutes is int
+        && data.defaultFocusMinutes >= 5
+        && data.defaultFocusMinutes <= 120
+        && data.defaultBreakMinutes is int
+        && data.defaultBreakMinutes >= 1
+        && data.defaultBreakMinutes <= 60
+        && data.dailyGoalMinutes is int
+        && data.dailyGoalMinutes >= 15
+        && data.dailyGoalMinutes <= 720
+        && data.defaultView in ['dashboard', 'tasks', 'calendar', 'timer', 'settings']
+        && data.showCompletedInCalendar is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubject(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'code', 'color', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'code', 'color', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.code is string
+        && data.code.size() <= 16
+        && data.color in ['indigo', 'emerald', 'amber', 'rose', 'sky', 'violet', 'teal', 'slate']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'description', 'subjectId', 'taskType',
+          'priority', 'status', 'dueDate', 'dueTime', 'completedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'description', 'subjectId', 'taskType',
+          'priority', 'status', 'dueDate', 'dueTime', 'completedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 140
+        && data.description is string
+        && data.description.size() <= 1000
+        && data.subjectId is string
+        && data.subjectId.size() <= 128
+        && (data.subjectId == '' || isValidId(data.subjectId))
+        && data.taskType in ['assignment', 'exam', 'reading', 'project', 'general']
+        && data.priority in ['low', 'medium', 'high']
+        && data.status in ['pending', 'completed']
+        && data.dueDate is string
+        && data.dueDate.size() == 10
+        && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dueTime is string
+        && data.dueTime.size() <= 5
+        && data.dueTime.matches('^(|[0-2][0-9]:[0-5][0-9])$')
+        && (data.completedAt == null || data.completedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudySession(data) {
+      return data.keys().hasAll([
+          'ownerId', 'subjectId', 'taskId', 'label',
+          'sessionMode', 'durationMinutes', 'sessionDate', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'subjectId', 'taskId', 'label',
+          'sessionMode', 'durationMinutes', 'sessionDate', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.subjectId is string
+        && data.subjectId.size() <= 128
+        && (data.subjectId == '' || isValidId(data.subjectId))
+        && data.taskId is string
+        && data.taskId.size() <= 128
+        && (data.taskId == '' || isValidId(data.taskId))
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 120
+        && data.sessionMode in ['focus', 'deep_work', 'custom']
+        && data.durationMinutes is int
+        && data.durationMinutes >= 1
+        && data.durationMinutes <= 240
+        && data.sessionDate is string
+        && data.sessionDate.size() == 10
+        && data.sessionDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+
+      match /preferences/{prefId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(prefId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(prefId)
+          && request.auth.uid == userId
+          && prefId == 'settings'
+          && isValidUserPreferences(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(prefId)
+          && request.auth.uid == userId
+          && prefId == 'settings'
+          && isValidUserPreferences(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'theme', 'defaultFocusMinutes', 'defaultBreakMinutes',
+            'dailyGoalMinutes', 'defaultView', 'showCompletedInCalendar', 'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+        allow delete: if false;
+      }
+    }
+
+    match /subjects/{subjectId} {
+      allow get: if isSignedIn() && isValidId(subjectId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(subjectId)
+        && isValidSubject(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(subjectId)
+        && existing().ownerId == request.auth.uid
+        && isValidSubject(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'color', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(subjectId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /tasks/{taskId} {
+      allow get: if isSignedIn() && isValidId(taskId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(taskId)
+        && isValidTask(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && (incoming().subjectId == '' || ownsSubject(incoming().subjectId));
+      allow update: if isVerifiedUser()
+        && isValidId(taskId)
+        && existing().ownerId == request.auth.uid
+        && isValidTask(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'subjectId', 'taskType',
+              'priority', 'status', 'dueDate', 'dueTime', 'completedAt', 'updatedAt'
+            ])
+            && (incoming().subjectId == '' || incoming().subjectId == existing().subjectId || ownsSubject(incoming().subjectId))
+          )
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'completedAt', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(taskId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /studySessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(sessionId)
+        && isValidStudySession(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && (incoming().subjectId == '' || ownsSubject(incoming().subjectId))
+        && (incoming().taskId == '' || ownsTask(incoming().taskId));
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(sessionId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

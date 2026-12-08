@@ -1,0 +1,6 @@
+{
+  "name": "StudyLedger",
+  "description": "Academic productivity workspace for task management, deadline calendars, focus study sessions, and personalized subject tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
